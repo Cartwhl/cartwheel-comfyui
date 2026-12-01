@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import * as T from '../web/vendor/build/three.module.js';
+import {ScenePrimitives,SHAPE_TYPES,createShape,shapeTransform} from '../web/scene_primitives.js';
+import {ControlPasses} from '../web/control_passes.js';
+import {sceneSettings,withHiddenActors,ActorVisibility} from '../web/actor_visibility.js';
+import {createTimeline,recipe,splitSegment} from '../web/camera_timeline.js';
+import {resetCameraSettings} from '../web/camera_reset.js';
+import {CameraTimelineEditor} from '../web/camera_timeline_editor.js';
+assert.deepEqual(Object.keys(SHAPE_TYPES),['cube','sphere','cylinder','cone','pyramid','hemisphere','torus']);
+const shapes=Object.keys(SHAPE_TYPES).map((kind,i)=>createShape(kind,`shape-${i}`)),manager=new ScenePrimitives();manager.sync(shapes);
+for(const shape of shapes){
+ const mesh=manager.meshes.get(shape.id),bounds=new T.Box3().setFromObject(mesh);assert.ok(bounds.getCenter(new T.Vector3()).length()<1e-6,shape.type+' must be centered at the origin');
+ assert.deepEqual(mesh.position.toArray(),[0,0,0]);assert.ok(mesh.geometry.attributes.normal);assert.ok(mesh.material.isMeshStandardMaterial);
+}
+const cube=manager.meshes.get('shape-0'),geometry=cube.geometry;shapes[0].position=[4,5,-7];shapes[0].quaternion=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),.5).toArray();shapes[0].scale=[2,3,.5];manager.sync(shapes);
+assert.equal(manager.meshes.get('shape-0'),cube);assert.equal(cube.geometry,geometry);assert.deepEqual(cube.position.toArray(),[4,5,-7]);assert.deepEqual(cube.scale.toArray(),[2,3,.5]);
+assert.ok(cube.quaternion.angleTo(new T.Quaternion().fromArray(shapes[0].quaternion))<1e-7);
+for(let i=0;i<300;i++)manager.sync(shapes);assert.equal(cube.geometry,geometry,'Playback must not recreate primitive geometry');
+const clamped=new T.Object3D();clamped.scale.set(-1,0,20000);assert.deepEqual(shapeTransform(clamped).scale,[.01,.01,10000]);
+let disposed=0;cube.geometry.addEventListener('dispose',()=>disposed++);manager.sync(shapes.slice(1));assert.equal(disposed,1);assert.equal(cube.parent,null);
+manager.sync(shapes);const settings={schema_version:1,mode:'captured',hidden_actors:[1],scene_shapes:shapes};
+assert.equal(recipe(settings).scene_shapes,undefined);const persisted=sceneSettings(recipe(settings),settings);assert.deepEqual(persisted.scene_shapes,shapes);persisted.scene_shapes[0].position[0]=999;assert.equal(shapes[0].position[0],4);
+const timeline=createTimeline(settings,4,24);splitSegment(timeline,'camera-1',2);const controller=Object.create(CameraTimelineEditor.prototype);controller.editor={settings:{...settings,camera_timeline:timeline},manualPathEditor:{}};controller.refresh=()=>{};controller.freezeOffsets=()=>{};controller.undoStack=[];controller.redoStack=[];
+controller.select('camera-1');assert.deepEqual(controller.editor.settings.scene_shapes,shapes);controller.remove();assert.deepEqual(controller.editor.settings.scene_shapes,shapes);
+const before=JSON.stringify(controller.editor.settings);controller.editor.settings.scene_shapes=[];controller.record(before);controller.restoreHistory(false);assert.deepEqual(controller.editor.settings.scene_shapes,shapes);controller.restoreHistory(true);assert.deepEqual(controller.editor.settings.scene_shapes,[]);
+assert.deepEqual(resetCameraSettings(settings,{},4,24).scene_shapes,shapes);assert.deepEqual(resetCameraSettings(settings,{},4,24,true).scene_shapes,[]);
+const farShape=createShape('cube','far');farShape.position=[0,0,-60];manager.sync([farShape]);const camera=new T.PerspectiveCamera();camera.position.set(0,1,4);camera.updateMatrixWorld(true);
+const passes=new ControlPasses({actors:[],sceneShapes:manager.root});passes.configureDepth(()=>camera,4);assert.ok(passes.uniforms.far.value>64,'Props must be included in the depth range');passes.dispose();
+const hidden=createShape('cube','hidden');hidden.visible=false;manager.sync([hidden]);
+const capture={actors:[],sceneShapes:manager.root},state={scene_shapes:[hidden]},ghosts=new ActorVisibility(),mesh=manager.meshes.get('hidden');
+withHiddenActors(capture,state,()=>assert.equal(mesh.visible,false));assert.equal(mesh.visible,true);
+ghosts.renderScene(capture,state,()=>assert.equal(mesh.material.opacity,.25));assert.equal(mesh.material.opacity,1);ghosts.dispose();
+manager.dispose();assert.equal(manager.meshes.size,0);assert.equal(manager.root.children.length,0);
+assert.throws(()=>createShape('invalid','x'));
+console.log('PASS: all seven primitives have centered origins, transform and geometry reuse, capped scales, resource disposal, scene-wide save/Undo/Redo/camera switches/resets, and depth-range inclusion.');

@@ -436,7 +436,7 @@ class CartwheelPrepareVideoReferences(io.ComfyNode):
             # Preserve the seven existing output positions for saved workflows.
             outputs=[io.Video.Output("control_video", display_name="control_video"), io.Image.Output("reference_image", display_name="Reference image"), io.Audio.Output("source_audio", display_name="Reference audio"),
                      io.String.Output("prompt"), io.Int.Output("duration"), io.Combo.Output("ratio", options=["adaptive"]), io.String.Output("reference_info"),
-                     io.Video.Output("secondary_video", display_name="secondary_video"), io.Boolean.Output("use_h3", tooltip="False = Seedance on_false; True = H3 on_true. Connect to the final If/Else Switch's switch input."), Prepared.Output("prepared_references")])
+                     io.Video.Output("secondary_video", display_name="secondary_video"), io.Boolean.Output("use_h3", tooltip="False = Seedance on_false; True = H3 on_true. Connect to the final If/Else Switch's switch input."), Prepared.Output("prepared_references"), io.Video.Output("edited_camera_video", tooltip="Edited 3D camera view trimmed to the generation window. For comparisons, independent of enabled AI reference passes.")])
 
     @classmethod
     def check_lazy_status(cls, use_reference_image=True, use_secondary_video=True, use_reference_audio=True,use_endpoint_images=False,camera_reference="Color",use_camera_video=None,use_depth=None,use_normal=None,use_pose=None, **inputs):
@@ -489,5 +489,5 @@ class CartwheelPrepareVideoReferences(io.ComfyNode):
         info=pack['info']
         return io.NodeOutput(pack['videos'][0] if cameras else original_control.as_trimmed(selected['start'],selected['duration'],strict_duration=True),pack['images'][0] if pack['images'] else missing,
             pack['audios'][0] if pack['audios'] else missing,prompt,pack['duration'],'adaptive',json.dumps(info,indent=2),
-            pack['videos'][info['secondary_video_index']] if info['secondary_video_index'] is not None else missing,model=='MiniMax H3',pack,ui={'cartwheel_reference_info':[info]})
+            pack['videos'][info['secondary_video_index']] if info['secondary_video_index'] is not None else missing,model=='MiniMax H3',pack,original_control.as_trimmed(selected['start'],selected['duration'],strict_duration=True),ui={'cartwheel_reference_info':[info]})
 

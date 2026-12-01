@@ -37,11 +37,13 @@ The artist can:
 - Split the timeline into separately editable camera blocks, resize or move them, connect paths, smooth transitions, or make cuts. Gaps hold the camera still while performers keep moving. Right-click a block to access splitting, deletion, connection, and transition settings. Right-click empty timeline space to fill it with a camera. All blocks become one combined camera animation.
 - Optionally animate start/end target, aim, composition, follow strength, lens, or tilt settings within a block.
 - Ask an LLM to create a move, edit a specific camera, or change the whole sequence. GPT, Claude, and Gemini choices come from installed ComfyUI integrations; GPT-6 Sol is the default when available. The model receives numerical motion and current-camera context. Instructions can refer to actor numbers, camera numbers, frames, and shot timings; frame numbers are interpreted using the supplied clip frame rate. Clear, detailed instructions usually give better results. The hidden system prompt is a working default that has performed well in testing; refining it may improve results further. Valid results apply immediately and can be undone.
+- Add up to ten simple shapes: cube, sphere, cylinder, cone, pyramid, half sphere, or torus. Move, rotate, resize, duplicate, or delete them using their floating controls.
+- Toggle actors and shapes with the toolbar’s eye menu. Hidden items disappear from the camera output and remain faintly visible in the scene editor.
 - Use **Undo/Redo**, **Reset camera**, and **Reset scene** to revise experiments.
 
-**Save scene** creates a named local snapshot: it renders the current edited view and stores it with the motion, camera data, and editable camera blocks. The snapshot appears in **Load Motion → Saved jobs** for quick reuse. Camera Preview also saves a result when it runs; Save scene lets an artist deliberately keep and name an experiment without generating motion again. Snapshots are stored in the extension’s local Saved jobs catalog, separately from ComfyUI’s execution history.
+**Save scene** creates a named local snapshot: it renders the current edited view and stores it with the motion, camera data, editable camera blocks, shapes, and visibility settings. The snapshot appears in **Load Motion → Saved jobs** for quick reuse. Camera Preview also saves a result when it runs; Save scene lets an artist deliberately keep and name an experiment without generating motion again. Snapshots are stored in the extension’s local Saved jobs catalog, separately from ComfyUI’s execution history.
 
-The toolbar also provides the starting camera, scene visibility controls, and inspection views. Guides, gizmos, labels, and aim markers stay out of exported videos. Press **F** to inspect the selected control more closely.
+The toolbar also provides the starting camera, scene visibility controls, and inspection views. Guides, gizmos, labels, and aim markers stay out of exported videos. Press **F** to inspect the selected camera control or shape more closely. Dragging to inspect the scene keeps a shape selected; clicking empty scene space deselects it. Shape controls include the same Undo/Redo history as the top toolbar. Labels and shape controls follow the scene viewer’s front-to-back order.
 
 ## 4. Review the camera outputs
 
@@ -49,9 +51,9 @@ Camera Preview produces the edited performance video, camera data, first/last im
 
 - **Depth:** distance from the camera, shown in grayscale with a range adapted to the scene.
 - **Normal:** surface directions encoded as RGB.
-- **Pose:** an animated skeleton view for recognizable rigs.
+- **Pose:** an animated skeleton view for recognizable rigs; static shapes are excluded.
 
-**Control Videos** displays those three passes separately below the editor. They use the same camera, timing, and cuts as the edited video and require local rendering, not another AI model. **Camera Data · Export / Inspect** exposes positions, orientation-bearing samples, lens data, and the full camera JSON for reuse. A perspective-camera Blender import helper is included.
+Visible shapes appear in the edited video, depth, and normal passes. **Control Videos** displays those three passes separately below the editor. They use the same camera, timing, and cuts as the edited video and require local rendering, not another AI model. **Camera Data · Export / Inspect** exposes positions, orientation-bearing samples, lens data, and the full camera JSON for reuse. A perspective-camera Blender import helper is included.
 
 ## 5. Add creative references and prepare the request
 
@@ -79,7 +81,7 @@ The first image establishes the desired appearance. The last-image request uses 
 
 **Generate with Seedance / H3** calls the selected installed ComfyUI video integration. Final assembly trims excess generated duration to the selected performance window and restores original audio when requested and available.
 
-Separate output players show/save the edited camera video and the selected preview or generated result. **Compare Videos** creates a synchronized, silent side-by-side video; both sides start together and the shorter side holds its final frame. Ordinary video-player controls handle downloads.
+Separate output players show/save the edited camera video and the selected preview or generated result. **Compare Videos** uses the edited 3D camera video even when depth, normal, or pose is the AI reference. It creates a synchronized, silent side-by-side video locally, with no additional generation call; both sides start together and the shorter side holds its final frame. Ordinary video-player controls handle downloads.
 
 ## API access and saved work
 

@@ -1,9 +1,12 @@
+import {orderSceneLabels} from './label_depth.js';
 import {activeSegment,joinBetween,sequenceCutTimes} from './camera_timeline.js?v=20261029-usability-r2';
+import { ScenePrimitives } from "./scene_primitives.js";
+import { ActorVisibility } from "./actor_visibility.js";
 import { api } from "../../scripts/api.js";
 import * as THREE from "./vendor/build/three.module.js";
 import { OrbitControls } from "./vendor/examples/jsm/controls/OrbitControls.js";
 import { CapturedScene } from "./camera_scene.js?v=20261029-fbx";
-import { ActorTags } from "./actor_tags.js";
+import { ActorTags } from "./actor_tags.js?v=20261030-label-depth";
 import {ControlPasses} from "./control_passes.js?v=20261028-delivery-final";
 import { applyCamera } from "./camera_motion.js?v=20261029-usability-r2";
 import { frameGrid, frameAtTime, timeAtFrame, frameReadout } from "./frame_timeline.js";
@@ -15,7 +18,7 @@ import {renderTrackingGuide} from "./tracking_controls.js?v=20261028-curved-came
 
 const style = document.createElement("link");
 style.rel = "stylesheet";
-style.href = new URL("./camera_preview.css?v=20261029-usability-r2", import.meta.url).href;
+style.href = new URL("./camera_preview.css?v=20261030-label-depth", import.meta.url).href;
 document.head.append(style);
 const SCENE_BACKGROUND = 0x6099c2;
 const FRAME_SURROUND = 0x3e6c8d;
@@ -27,6 +30,8 @@ function assetURL(asset) {
 export class CameraPreview {
   constructor(node) {
     this.node = node;
+    this.actorVisibility = new ActorVisibility();
+    this.primitives = new ScenePrimitives(material=>this.actorVisibility.release(material));
     this.mode = "split";
     this.time = 0;
     this.playing = false;
@@ -39,7 +44,8 @@ export class CameraPreview {
       <div class="cw-footer"><label><input class="cw-path" type="checkbox" checked> Camera path</label><label><input class="cw-actor-labels" type="checkbox" checked> Actor labels</label><label><input class="cw-thirds" type="checkbox"> Thirds guide</label><select class="cw-camera-select" aria-label="Captured camera" hidden></select><span class="cw-status">Original input · read-only</span></div>`;
     this.viewport = this.element.querySelector(".cw-viewport");
     this.orbitInput = this.element.querySelector(".cw-orbit-input");
-    this.actorTags = new ActorTags(this.viewport);
+    this.sceneLabels=document.createElement("div");this.sceneLabels.className="cw-scene-label-layer";this.viewport.append(this.sceneLabels);
+    this.actorTags = new ActorTags(this.sceneLabels);
     this.empty = this.element.querySelector(".cw-empty");
     this.slider = this.element.querySelector(".cw-scrub");
     this.playButton = this.element.querySelector(".cw-play");
@@ -99,6 +105,7 @@ export class CameraPreview {
     this.renderer.setClearColor(SCENE_BACKGROUND);
     this.viewport.prepend(this.renderer.domElement);
     this.scene = new THREE.Scene();
+    this.scene.add(this.primitives.root);
     // Broad studio lighting keeps exported clothing and body materials readable
     // as the captured camera moves around the actor. No shadow maps are needed.
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0xc8d3df, 8));
@@ -145,11 +152,12 @@ export class CameraPreview {
       try { await capture.ready; } catch (error) { capture.dispose(); throw error; }
       if (version !== this.loadVersion) { capture.dispose(); return; }
       if (this.capture) { this.scene.remove(this.capture.group); this.capture.dispose(); }
+      this.actorVisibility.dispose();
       this.capture = capture;
-      const formats = [...new Set(capture.actors.map((actor) => actor.format.toUpperCase()))].join(" / ");
-      this.assetSummary.textContent = `${capture.actors.length} actor${capture.actors.length === 1 ? "" : "s"} · ${formats}${capture.transfer ? " · Imported camera" : ""}`;
+      capture.sceneShapes = this.primitives.root;
+      this.primitives.sync(this.settings?.scene_shapes ?? []);
+      this.assetSummary.textContent = `${capture.actors.length} actor${capture.actors.length === 1 ? "" : "s"}`;
       const originalActors = capture.actors.filter((actor) => actor.sourceFallback);
-      if (originalActors.length) this.assetSummary.textContent += " · Original capture";
       this.assetSummary.dataset.fallback = String(originalActors.length > 0);
       this.assetSummary.title = originalActors.length
         ? `Actor${originalActors.length === 1 ? "" : "s"} ${originalActors.map((actor) => actor.number).join(", ")}: the GLB export differed from the native animation. Preview and VIDEO use the original captured MHR character${originalActors.length === 1 ? "" : "s"}, including facial animation.`
@@ -203,6 +211,7 @@ export class CameraPreview {
     const bounds = new THREE.Box3();
     for (const actor of this.capture.actors) bounds.expandByObject(actor.root);
     bounds.expandByPoint(this.capture.camera.position);
+    if(this.primitives.meshes.size)bounds.expandByObject(this.primitives.root);
     const center = bounds.getCenter(new THREE.Vector3());
     const size = Math.max(bounds.getSize(new THREE.Vector3()).length(), 1);
     this.controls.target.copy(center);
@@ -289,6 +298,7 @@ export class CameraPreview {
         if (!await this.load(request.scene)) throw new Error("The captured scene could not be loaded for rendering.");
       }
       this.capture.cameraIndex = request.camera_index;
+      this.primitives.sync(request.camera?.settings?.scene_shapes ?? []);
       const duration = request.camera?.timeline.duration ?? this.capture.duration;
       states = [...this.element.querySelectorAll("button,input,select")].map((control) => [control, control.disabled]);
       for (const [control] of states) control.disabled = true;
@@ -296,7 +306,7 @@ export class CameraPreview {
       renderer.setPixelRatio(1);
       renderer.setSize(request.width, request.height);
       renderer.setClearColor(SCENE_BACKGROUND);
-      if(request.control_passes?.length){dataPasses=new ControlPasses(this.capture);dataPasses.configureDepth(time=>{this.capture.setTime(time);applyCamera(this.capture,request.camera?.settings,time,duration);return this.capture.camera;},duration,request.camera?.settings?.camera_timeline?.segments.flatMap(s=>[s.start,s.end,Math.max(s.start,s.end-1/request.fps)])??[]);}
+      if(request.control_passes?.length){dataPasses=new ControlPasses(this.capture);withCameraVisibility(this.capture,request.camera?.settings,()=>dataPasses.configureDepth(time=>{this.capture.setTime(time);applyCamera(this.capture,request.camera?.settings,time,duration);return this.capture.camera;},duration,request.camera?.settings?.camera_timeline?.segments.flatMap(s=>[s.start,s.end,Math.max(s.start,s.end-1/request.fps)])??[]));}
       const { frames } = await send("start", JSON.stringify({ duration }), { "Content-Type": "application/json" });
       const cameraFrames = [];
       const recordCamera = (time) => {
@@ -316,6 +326,7 @@ export class CameraPreview {
         recordCamera(index / request.fps);
         this.helper.visible = this.path.visible = false;
         this.manualPathEditor?.sceneVisibility(false, 0, 0);
+        this.primitiveEditor?.sceneVisibility(false, 0, 0);
         this.grid.visible = true;
         withCameraVisibility(this.capture, request.camera?.settings, () => renderCamera(renderer, this.scene, this.capture.camera));
         const png = await new Promise((resolve) => renderer.domElement.toBlob(resolve, "image/png"));
@@ -355,6 +366,7 @@ export class CameraPreview {
 
   render() {
     if (!this.renderer || !this.capture || !this.viewport.clientWidth) return;
+    this.primitives.sync(this.settings?.scene_shapes ?? []);
     const width = this.viewport.clientWidth, height = this.viewport.clientHeight;
     this.renderer.setSize(width, height, false);
     this.renderer.setScissorTest(false);
@@ -388,9 +400,11 @@ export class CameraPreview {
       this.renderer.setScissor(0, 0, sceneWidth, height);
       this.renderer.setClearColor(SCENE_BACKGROUND);
       this.manualPathEditor?.sceneVisibility(true, sceneWidth, height);
-      this.renderer.render(this.scene, this.overviewCamera);
+      this.primitiveEditor?.sceneVisibility(true, sceneWidth, height);
+      this.actorVisibility.renderScene(this.capture, this.settings, () => this.renderer.render(this.scene, this.overviewCamera));
     }
     this.manualPathEditor?.sceneVisibility(false, sceneWidth, height);
+    this.primitiveEditor?.sceneVisibility(false, sceneWidth, height);
     if (this.mode !== "scene") {
       this.helper.visible = this.path.visible = false;
       const areaWidth = width - sceneWidth;
@@ -406,12 +420,16 @@ export class CameraPreview {
       withCameraVisibility(this.capture, this.settings, () => renderCamera(this.renderer, this.scene, this.capture.camera));
     }
     this.manualPathEditor?.sceneVisibility(sceneWidth > 0, sceneWidth, height);
+    this.primitiveEditor?.sceneVisibility(sceneWidth > 0, sceneWidth, height);
     this.renderer.setScissorTest(false);
     this.actorTags.render(this.overviewCamera, sceneWidth, height, this.element.querySelector(".cw-actor-labels").checked);
+    orderSceneLabels([...(this.actorTags.visibleLabels??[]),...(this.primitiveEditor?.visibleLabels??[])]);
   }
 
   dispose() {
     this.disposed = true;
+    this.actorVisibility.dispose();
+    this.primitives.dispose();
     if (this.fpsWidget && this.fpsWidget.callback === this.fpsCallback) this.fpsWidget.callback = this.originalFPSCallback;
     this.renderController?.abort();
     this.loadVersion++;

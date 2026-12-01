@@ -96,6 +96,7 @@ export class ManualPathEditor {
     // This capture listener runs before OrbitControls, preventing camera orbit on a gizmo drag.
     this.pointerDown = event => {
       if (!this.active() || event.button !== 0) return;
+      if(e.primitiveEditor?.selected&&e.primitiveEditor.gizmo?.axis)return;
       e.orbitInput.focus({preventScroll:true});
       const rect = e.orbitInput.getBoundingClientRect();
       const pointer = { x: (event.clientX - rect.left) / rect.width * 2 - 1, y: -(event.clientY - rect.top) / rect.height * 2 + 1, button: 0 };
@@ -107,6 +108,7 @@ export class ManualPathEditor {
           event.stopImmediatePropagation();this.select(selectionAfterClick(id,this.selected,this.lastCameraMarker,this.ids()));return;
         }
       }
+      if(e.primitiveEditor?.selected)return;
       this.gizmo.pointerHover(pointer);
       if(this.gizmo.axis){e.controls.enabled=false;return;}
 
@@ -135,6 +137,7 @@ export class ManualPathEditor {
   }
 
   select(id) {
+    this.editor.primitiveEditor?.deselect(false);
     if(!id.startsWith('aim_'))this.lastCameraMarker=id;
     this.selected = id; this.editor.setPlaying(false); this.sync();
     if (id.startsWith('start_')) this.editor.setTime(this.editor.sequence?.selected?.start??0);
@@ -168,7 +171,8 @@ export class ManualPathEditor {
     for (const [id, mesh] of this.markers) {
       mesh.visible = ids.includes(id); const point = mesh.visible?this.position(id):null; if(point) mesh.position.fromArray(point);
     }
-    if (this.gizmo.object !== this.markers.get(this.selected)) this.gizmo.attach(this.markers.get(this.selected));
+    if(e.primitiveEditor?.selected)this.gizmo.detach();
+    else if (this.gizmo.object !== this.markers.get(this.selected)) this.gizmo.attach(this.markers.get(this.selected));
     const positions=!placing&&p.kind==='curve'?ids.filter(id=>handleAnchor(e.settings,id)).flatMap(id=>[...handleAnchor(e.settings,id),...this.position(id)]):[];
     this.handleLines.geometry.dispose(); this.handleLines.geometry = new THREE.BufferGeometry(); this.handleLines.geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3)); this.handleLines.computeLineDistances();
     this.syncing = false;
@@ -183,7 +187,7 @@ export class ManualPathEditor {
     this.overlay.hidden = this.nav.hidden = !show;
     if (!this.root) return;
     this.root.visible = show;
-    const syncing = this.syncing; this.syncing = true; this.gizmo.enabled = show; this.syncing = syncing;
+    const syncing = this.syncing; this.syncing = true; this.gizmo.enabled = show&&!this.editor.primitiveEditor?.selected; this.syncing = syncing;
     if (!show) return;
     this.overlay.style.width = `${sceneWidth}px`;
     this.nav.style.right = `${this.editor.viewport.clientWidth - sceneWidth + 8}px`;
@@ -201,6 +205,7 @@ export class ManualPathEditor {
 
   focusSelected(){
     if(!this.editor.capture)return;
+    if(this.editor.primitiveEditor?.focusSelected())return;
     this.sync();const id=this.ids().includes(this.selected)?this.selected:null;
     this.nav.querySelector('button').title=`Focused ${MARKERS[id]??'camera'} · F`;
     focusInspection(this.editor,id?this.position(id):this.editor.capture.camera.position.toArray());

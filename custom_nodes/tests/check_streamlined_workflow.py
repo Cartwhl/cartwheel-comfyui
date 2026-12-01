@@ -63,7 +63,7 @@ async def main():
   '4':{'class_type':'CartwheelGenerateVideo','inputs':{'references':['3',9],'seed':42,'generate_audio':True}},
   '5':{'class_type':'CartwheelWorkflowStep','inputs':{'camera_video':['1',0],'generated_video':['4',0],'action':'Preview camera'}},
   '6':{'class_type':'SaveVideo','inputs':{'video':['5',0],'filename_prefix':'test','format':'mp4','codec':'h264','color_space':'auto'}},
-  '7':{'class_type':'CartwheelCompareVideos','inputs':{'enabled':['5',1],'camera_video':['3',0],'generated_video':['4',0]}}}
+  '7':{'class_type':'CartwheelCompareVideos','inputs':{'enabled':['5',1],'camera_video':['3',10],'generated_video':['4',0]}}}
  server=SimpleNamespace(client_id=None,last_node_id=None,send_sync=lambda *a,**kw:None)
  with patch.object(Seed,'execute',classmethod(native)),patch.object(H3,'execute',classmethod(native)),patch.object(SaveVideo,'execute',classmethod(save)),patch.object(CartwheelCompareVideos,'execute',classmethod(compare)):
   for family in ['Seedance 2.5','MiniMax H3']:

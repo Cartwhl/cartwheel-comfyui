@@ -1,3 +1,4 @@
+import { ensureComparisonOutput } from "./comparison_routing.js";
 import { app } from "../../scripts/app.js";
 import { referenceEnabled } from "./reference_toggle_state.js";
 import { REFERENCE_LIMITS_NOTICE } from "./reference_limits_notice.js";
@@ -5,7 +6,6 @@ import { connectFrameImageControl } from "./frame_image_control.js";
 import { connectCameraPasses, installCameraPassToggles, restoreCameraPassToggles, cameraVideoReferences, CAMERA_VIDEO_TOGGLES } from "./reference_pass_controls.js";
 
 const limits = { "Seedance 2.5": 30, "MiniMax H3": 15 };
-const addedOutputs = [["secondary_video", "VIDEO"], ["use_h3", "BOOLEAN"]];
 const addedInputs = [["secondary_video", "VIDEO"], ["reference_audio", "AUDIO"], ["depth_video", "VIDEO"], ["normal_video", "VIDEO"], ["pose_video", "VIDEO"]];
 const kind = node => node.comfyClass ?? node.type;
 function ensureReferenceInputs(node) {
@@ -28,7 +28,7 @@ app.registerExtension({
     // Saved slots can be restored after a node's individual onConfigure hook.
     // Clean up once graph configuration has finished, including pasted graphs.
     for (const node of app.graph?._nodes ?? []) {
-      if (kind(node) === "CartwheelPrepareVideoReferences") { removeOriginalInput(node); ensureReferenceInputs(node); connectCameraPasses(node); }
+      if (kind(node) === "CartwheelPrepareVideoReferences") { removeOriginalInput(node); ensureComparisonOutput(node); ensureReferenceInputs(node); connectCameraPasses(node); }
     }
     connectFrameImageControl(app.graph?._nodes ?? []);
     app.graph?.setDirtyCanvas?.(true, true);
@@ -36,9 +36,7 @@ app.registerExtension({
   loadedGraphNode(node) {
     if (kind(node) !== "CartwheelPrepareVideoReferences") return;
     removeOriginalInput(node);
-    for (const [i, [name, type]] of addedOutputs.entries()) {
-      if (!node.outputs?.some(output => output.name === name) && node.outputs?.length === 7 + i) node.addOutput(name, type);
-    }
+    ensureComparisonOutput(node);
     ensureReferenceInputs(node);
   },
   nodeCreated(node) {

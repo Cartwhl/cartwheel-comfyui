@@ -1,3 +1,4 @@
+import {orderSceneLabels} from './label_depth.js';
 import * as THREE from "./vendor/build/three.module.js";
 
 // DOM-only labels: they cannot enter either WebGL camera render or VIDEO output.
@@ -35,6 +36,7 @@ export class ActorTags {
   }
 
   render(camera, width, height, enabled = true) {
+    this.visibleLabels=[];
     this.layer.hidden = width <= 0 || !enabled;
     if (this.layer.hidden) return;
     this.layer.style.width = `${width}px`;
@@ -53,9 +55,9 @@ export class ActorTags {
     }
     // Fixed head anchors may overlap. Nearer actors draw over farther actors,
     // using the inspection camera's depth rather than the captured camera.
-    visible.sort((a, b) => a.depth - b.depth);
-    for (const [index, { tag, x, y }] of visible.entries()) {
-      tag.style.zIndex = String(visible.length - index);
+    this.visibleLabels=visible;
+    orderSceneLabels(visible);
+    for (const { tag, x, y } of visible) {
       tag.style.left = `${x}px`;
       tag.style.top = `${y}px`;
     }

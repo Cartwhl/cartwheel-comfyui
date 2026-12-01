@@ -7,6 +7,7 @@ These focused guides supplement the overview and technical reference.
 - [Public API contract](public-api-contract.md)
 - [Motion imports and formats](motion-inputs.md)
 - [Camera editor](camera-editor.md)
+- [Scene objects and visibility](scene-objects.md)
 - [Camera movement presets](camera-presets.md)
 - [Manual paths](manual-camera-path.md)
 - [Camera timeline](camera-timeline.md)

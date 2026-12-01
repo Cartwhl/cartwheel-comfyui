@@ -120,7 +120,7 @@ export class CameraInstructions{
   if(e.renderController)throw new Error('A camera render is running. No camera changes were applied.');
   // Build and persist the complete candidate before recording one Undo step.
   // Roll back if local rendering/persistence fails; failed jobs never replace a shot.
-  try{e.settings=candidate;e.sequence.refresh();}
+  try{candidate.hidden_actors=[...(prepared.original.hidden_actors??[])];candidate.scene_shapes=clone(prepared.original.scene_shapes??[]);e.settings=candidate;e.sequence.refresh();}
   catch(error){e.settings=clone(prepared.original);try{e.sequence.refresh();}catch{}throw error;}
   e.sequence.record(before);e.sequence.sync();
   if(prepared.original.camera_timeline?.segments.length===1&&candidate.camera_timeline?.segments.length>1){this.keep.checked=true;this.persist();}

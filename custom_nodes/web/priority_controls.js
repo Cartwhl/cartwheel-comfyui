@@ -110,7 +110,7 @@ export class PriorityControls {
   toolbar.append(visibility);
   const views=document.createElement('details');views.className='cw-toolbar-menu cw-view-menu';views.innerHTML='<summary>View</summary><div></div>';
   views.querySelector('div').append(e.element.querySelector('.cw-modes'),e.element.querySelector('.cw-fit'));toolbar.append(views);
-  for(const menu of [views,visibility])menu.addEventListener('toggle',()=>{if(menu.open)for(const other of [views,visibility])if(other!==menu)other.open=false;});
+  for(const menu of [views,visibility])menu.addEventListener('toggle',()=>{if(menu.open)for(const other of toolbar.querySelectorAll('.cw-toolbar-menu'))if(other!==menu)other.open=false;});
  }
  sync(){
   const c=this.controls,e=this.editor,ready=!!e.capture,p=e.settings.preset;

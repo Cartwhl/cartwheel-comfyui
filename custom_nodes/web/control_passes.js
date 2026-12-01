@@ -27,8 +27,10 @@ export class ControlPasses{
   const times=new Set(extraTimes.filter(t=>Number.isFinite(t)&&t>=0&&t<=duration));for(let i=0;i<=steps;i++)times.add(duration*i/steps);
   for(const time of times){
    const camera=sample(time),origin=camera.getWorldPosition(new THREE.Vector3());
-   for(const actor of this.capture.actors){
-    const box=new THREE.Box3().setFromObject(actor.root,true);if(box.isEmpty())continue;
+   const objects=[...this.capture.actors.map(actor=>actor.root),...(this.capture.sceneShapes?.children??[])];
+   for(const object of objects){
+    if(!object.visible)continue;
+    const box=new THREE.Box3().setFromObject(object,true);if(box.isEmpty())continue;
     near=Math.min(near,box.distanceToPoint(origin));
     for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z]){const distance=origin.distanceTo(new THREE.Vector3(x,y,z));far=Math.max(far,distance);}
    }
@@ -39,7 +41,7 @@ export class ControlPasses{
   const background=scene.background,override=scene.overrideMaterial,tone=renderer.toneMapping,space=renderer.outputColorSpace;
   try{renderer.toneMapping=THREE.NoToneMapping;renderer.outputColorSpace=THREE.LinearSRGBColorSpace;
    if(kind==='pose'){const origin=camera.getWorldPosition(new THREE.Vector3()),height=renderer.getDrawingBufferSize(new THREE.Vector2()).y;
-    for(const rig of this.rigs)rig.edges.forEach(([a,b],i)=>{const start=rig.joints[a].getWorldPosition(new THREE.Vector3()),end=rig.joints[b].getWorldPosition(new THREE.Vector3()),mid=start.clone().add(end).multiplyScalar(.5),delta=end.clone().sub(start),mesh=rig.segments[i];const radius=Math.max(.002,origin.distanceTo(mid)*Math.tan(THREE.MathUtils.degToRad(camera.fov)/2)*2.5/height);mesh.position.copy(mid);mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.clone().normalize());mesh.scale.set(radius,delta.length(),radius);});
+    for(const rig of this.rigs){rig.lines.visible=this.capture.actors.find(actor=>actor.number===rig.actor)?.root.visible!==false;rig.edges.forEach(([a,b],i)=>{const start=rig.joints[a].getWorldPosition(new THREE.Vector3()),end=rig.joints[b].getWorldPosition(new THREE.Vector3()),mid=start.clone().add(end).multiplyScalar(.5),delta=end.clone().sub(start),mesh=rig.segments[i];const radius=Math.max(.002,origin.distanceTo(mid)*Math.tan(THREE.MathUtils.degToRad(camera.fov)/2)*2.5/height);mesh.position.copy(mid);mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.clone().normalize());mesh.scale.set(radius,delta.length(),radius);});}
     renderCamera(renderer,this.pose,camera);}
    else{scene.background=new THREE.Color(0);scene.overrideMaterial=kind==='depth'?this.depth:this.normals;this.uniforms.origin.value.copy(camera.getWorldPosition(new THREE.Vector3()));renderCamera(renderer,scene,camera);}
   }finally{scene.background=background;scene.overrideMaterial=override;renderer.toneMapping=tone;renderer.outputColorSpace=space;}
