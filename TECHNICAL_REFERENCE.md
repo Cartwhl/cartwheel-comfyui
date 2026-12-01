@@ -1,6 +1,7 @@
 # Cartwheel Motion to Video — technical reference
 
-**Snapshot:** October 29, 2026.  
+**Snapshot:** October 30, 2026.
+
 **Audience:** developers and automation tools working with the Cartwheel ComfyUI integration.  
 **Product walkthrough:** [Human overview](OVERVIEW.md).
 
@@ -77,7 +78,7 @@ Names in backticks are registration IDs; labels in the full workflow may be frie
 | `CartwheelControlPreview` | Depth/normal/pose videos → separate local display; does not submit AI requests. |
 | `CartwheelCameraData` | Sampled camera JSON string → JSON strings for positions, targets, path/samples+recipe, focal lengths, FOVs, full camera. |
 | `CartwheelReferenceLibrary` | Ordered local image/video/audio upload entries, enable switches, optional windows → `CARTWHEEL_REFERENCES`. Display: Creative References. |
-| `CartwheelPrepareVideoReferences` | Edited camera, model/prompt/window, optional references/passes/images + flags → packed references, metadata, and legacy individual outputs. Does not generate. |
+| `CartwheelPrepareVideoReferences` | Edited camera, model/prompt/window, optional references/passes/images + flags → packed references, metadata, legacy individual outputs, and a dedicated trimmed edited-camera video for comparison. Does not generate. |
 | `CartwheelGenerateVideo` | `CARTWHEEL_PREPARED_REFERENCES`, seed, generated-audio option → expands native selected video node + finalizer → `VIDEO`. |
 | `CartwheelFinalizeVideo` | Generated video + prepared delivery settings → locally trimmed/audio-assembled video. Normally internal expansion. |
 | `SaveVideo` (ComfyUI core, two instances) | Saves edited camera separately and saves/displays the selected preview or final result. |
@@ -267,9 +268,9 @@ The output includes exact clip-end camera state in addition to regular rendered-
 
 The primary editor opens ready to edit the starting camera, preserving its path/lens rather than replacing every import with a generic shot. Internally `mode` may be `captured`, `bookends` (manual/source path), or `preset`; `history` remains compatibility-only.
 
-Toolbar: Edit camera / Starting camera, orientation, aspect ratio, Visibility, View, named Save scene, Undo/Redo. Starting-camera viewing can retain the prior edit. Inspection orbit/pan is separate from the authored output camera. Scene-only labels, gizmos, paths, thirds, and tracking guides never enter the camera render. `F` frames the selected camera/path/aim control in the inspection view.
+Toolbar: Edit camera / Starting camera, orientation, aspect ratio, Add primitive, scene-visibility eye menu, Visibility guides, View, named Save scene, Undo/Redo. Starting-camera viewing can retain the prior edit. Inspection orbit/pan is separate from the authored output camera. Scene-only labels, gizmos, paths, thirds, and tracking guides never enter the camera render. `F` frames the selected camera/path/aim control or shape in the inspection view.
 
-Reset camera restores the selected block to the scene’s static starting view and default editing settings, retaining its interval. Existing neighbor poses are frozen before detaching its connections, so resetting it does not move other shots. Reset scene returns to one full-length starting block. Both are one undoable operation. They do not delete source assets or refund jobs.
+Reset camera restores the selected block to the scene’s static starting view and default editing settings, retaining its interval. Existing neighbor poses are frozen before detaching its connections, so resetting it does not move other shots. Reset scene returns to one full-length starting block and clears scene shapes/visibility overrides; Reset camera preserves them. Both are one undoable operation. They do not delete source assets or refund jobs.
 
 The editor is intentionally large (minimum node approximately 1560×1700 in the current frontend), prioritizing settings space and a larger player. Load-time spacing repair handles the supplied full workflow’s enlarged/dynamic nodes and groups without editing links or camera settings. It is not a generic auto-layout system for arbitrary graphs.
 
@@ -297,6 +298,14 @@ The editor is intentionally large (minimum node approximately 1560×1700 in the 
 A custom marker is finite world-space XYZ and remains fixed. Its marker/arrow overlays are excluded from output. It supports Static or Moving, not Follow subjects. Old held-reference aiming migrates to an equivalent fixed marker instead of exposing the confusing reference-frame picker again.
 
 The orbit pivot is distinct from the aim point: selecting hands changes aim, not the group’s root-based position controls. Facing uses chest/shoulder orientation for new edits. Hidden compatibility options such as POV/over-shoulder, pelvis basis, whole-clip widening, and custom tracking must not be presented as current visible features.
+
+### Static shapes and scene visibility
+
+The editor adds up to ten centered primitive props: Cube, Sphere, Cylinder, Cone, Pyramid, Half sphere (`hemisphere`), and Torus. Selection defaults to Move. The horizontal object toolbar contains Move, Rotate, Resize, Undo, Redo, Duplicate, and Delete; object Undo/Redo shares the scene history. One gizmo drag records one undo step, and object transforms do not recompute the authored camera path. Empty-space clicks deselect; scene-navigation drags retain selection. Actor/shape labels and attached toolbars share inspection-camera depth order, independently of selection.
+
+The eye menu toggles actors and props. Hidden objects are excluded from camera/control outputs and remain at 25% opacity in the scene inspection view. Animation/target evaluation remains available for hidden actors. Visible props appear in edited, depth, and normal output; pose includes actor skeletons only. Depth range sampling includes visible prop bounds. Defaults are all actors visible and no props.
+
+`hidden_actors` and `scene_shapes` are scene-wide recipe fields, outside camera segments. They survive camera switching, timeline changes, LLM camera edits, Save scene, and camera reset. Scene reset clears them. Shape schemas, validation bounds, lifecycle, and import/export limits are documented in [Scene objects and visibility](docs/scene-objects.md). These static props have no physics or automatic collision avoidance. Camera-only Blender import does not reconstruct their geometry.
 
 ### Tracking and lens invariants
 
@@ -397,7 +406,7 @@ One camera sequence drives edited video, depth, normal, pose, sampled camera exp
 | Pass | Actual encoding and limits |
 | --- | --- |
 | Edited camera | Rendered animated scene, including intentional lens/projection changes and cuts. |
-| Depth | Grayscale **radial camera distance**, not camera-Z or a standardized metric-depth file. Background black; actor foreground mapped approximately 0.12–0.98. One fixed range per clip is estimated from sampled animated actor bounds and camera positions, including block boundaries; padded near/far prevents distant actors fading to background merely because of a shallow fixed range. Not an exhaustive per-frame coverage guarantee; inspect metadata for range. |
+| Depth | Grayscale **radial camera distance**, not camera-Z or a standardized metric-depth file. Background black; visible actor/prop foreground mapped approximately 0.12–0.98. One fixed range per clip is estimated from sampled animated actor bounds, visible static prop bounds, and camera positions, including block boundaries; padded near/far prevents distant actors fading to background merely because of a shallow fixed range. Not an exhaustive per-frame coverage guarantee; inspect metadata for range. |
 | Normal | Animated world-space normals mapped RGB = normal×0.5+0.5, black background. Do not assume tangent-space or camera-space normal conventions. |
 | Pose | Colored major-joint skeleton segments from recognized names/aliases, black background. It is not an OpenPose/COCO JSON contract or a learned detector. Unknown joint mappings can omit actors and produce a warning. |
 
@@ -446,7 +455,7 @@ When edited camera is included it is Video 1. Other enabled camera passes preced
 
 Original audio is a final soundtrack operation. When requested and a retained source has audio, final assembly selects the corresponding source interval and replaces/restores that soundtrack; it is not uploaded as AI audio guidance by that flag. Without a selected available original soundtrack, generated audio can remain. No audio is invented for a silent GLB or text-only source.
 
-Finalization respects the selected fractional duration, preserves frame timing, and does not stretch insufficient generated footage. A too-short provider result errors. Container timestamps/encoding retain the exact intended window where supported; do not promise a different provider FPS or sub-frame image synthesis. Side-by-side comparison is silent, starts both sides together, and holds the shorter side’s final frame.
+Finalization respects the selected fractional duration, preserves frame timing, and does not stretch insufficient generated footage. A too-short provider result errors. Container timestamps/encoding retain the exact intended window where supported; do not promise a different provider FPS or sub-frame image synthesis. Side-by-side comparison is silent, starts both sides together, and holds the shorter side’s final frame. Prepare appends `edited_camera_video` at output slot 10, trimmed to the selected generation window; slots 0–9 retain their existing meanings. Compare uses this dedicated output rather than slot 0, which can carry a depth/normal/pose reference. Browser migration rewires only a legacy direct Prepare `control_video` → Compare `camera_video` link, preserving custom sources. A normal Generate workflow run saves the comparison locally without an extra model request; executing only the generation node does not execute downstream comparison outputs.
 
 ## 13. Optional endpoint-image styling
 
@@ -515,7 +524,7 @@ Local routes reject cross-site browser origins; calls without Origin can still b
 
 ## 15. Source map and compatibility guidance
 
-All paths below are relative to the repository root.
+Extension source paths below are relative to `custom_nodes/`; `Cartwheel-Motion-to-Video.json` is at the repository root.
 
 | Concern | Files |
 | --- | --- |
@@ -527,10 +536,11 @@ All paths below are relative to the repository root.
 | Manual paths and gizmos | `web/manual_path.js`, `web/manual_path_editor.js`, `web/positive_axes.js`, `web/scene_focus.js` |
 | Timeline / animation | `camera_timeline.py`, `web/camera_timeline.js`, `web/camera_timeline_editor.js`, `web/camera_sequence.js`, `web/camera_transition.js`, `web/camera_reset.js` |
 | Drag/scrub / layout | `web/slider_interaction.js`, `web/workflow_spacing.js`, `web/workflow_spacing_extension.js`, `web/source_naming.js`, `web/source_naming_extension.js`, `web/camera_preview.css` |
+| Scene props / visibility / labels | `scene_primitives.py`, `web/scene_primitives.js`, `web/primitive_editor.js`, `web/actor_visibility.js`, `web/scene_click.js`, `web/actor_tags.js`, `web/label_depth.js` |
 | Local rendering / passes | `video_render.py`, `delivery.py`, `control_preview.py`, `web/camera_preview.js`, `web/control_passes.js`, `web/lens_renderer.js` |
 | Reference prep / native generation | `media.py`, `reference_library.py`, `web/reference_library.js`, `web/reference_info.js`, `web/reference_toggle_state.js` |
 | Frame-image branch | `endpoint_images.py`, `frame_references.py`, `web/endpoint_images.js`, `web/frame_reference_library.js` |
-| Save/reload/export | `local_jobs.py`, `local_job_routes.py`, `comparison.py`, `blender_camera_import.py` |
+| Save/reload/export | `local_jobs.py`, `local_job_routes.py`, `comparison.py`, `web/comparison_routing.js`, `blender_camera_import.py` |
 | LLM | Files listed in §10; native adapter choices depend on installed ComfyUI. |
 
 Retain schema-version checks and distinguish current visible UX from accepted legacy storage fields. Do not reintroduce API history, a manual marker dropdown, constant-size auto-zoom, automatic LLM batching, Apply/Discard, confusing reference-frame controls, or hidden-parameter panels simply because old enums/code still support earlier workflows.
@@ -539,12 +549,17 @@ Redistribution and reuse are subject to the applicable source and dependency lic
 
 ## 16. Validation, known limits, and acceptance checklist
 
-The automated baseline contains **181 Python unit tests**, **53 self-contained JavaScript checks**, and native ComfyUI integration scripts using synthetic media and mocked paid services. The suite covers workflow layout, camera controls, scene imports, save/reload, provider dispatch, and local transport safeguards. See [Validation](docs/validation.md) for commands and platform/service limits.
+The automated baseline contains **187 Python unit tests**, **58 self-contained JavaScript checks**, and native ComfyUI integration scripts using synthetic media and mocked paid services. The suite covers workflow layout, camera controls, scene imports, save/reload, provider dispatch, and local transport safeguards. See [Validation](docs/validation.md) for commands and platform/service limits.
 
 Run from `custom_nodes/` with ComfyUI’s Python environment and Node.js 22 or newer:
 
 ```text
 python -m unittest discover -s tests -v
+node tests/check_actor_visibility.mjs
+node tests/check_scene_primitives.mjs
+node tests/check_scene_click.mjs
+node tests/check_label_depth.mjs
+node tests/check_comparison_routing.mjs
 node tests/check_whole_scene.mjs
 node tests/check_fbx_scene.mjs
 node tests/check_workflow_spacing.mjs
@@ -679,6 +694,8 @@ The following catalog is generated from the current Python validator’s accepte
 | `world_frame_id` | Must match the motion scene for authored presets/manual paths. |
 | `target_actor` | Older direct actor targeting or null; modern subject selection is in the preset. |
 | `start`, `end` | Manual endpoint objects: finite XYZ `position`, XYZ `target`, vertical `fov`. |
+| `hidden_actors` | Scene-wide hidden actor IDs; absent means all visible. |
+| `scene_shapes` | Scene-wide validated static props, at most ten; see §8 and the scene-object guide. |
 | `output_frame` | Orientation and aspect-ratio choice; see §8. |
 | `preset` | Subject/aim/lens/movement state described above, including optional per-block start/end animation. |
 | `manual_path.kind` | `line` or `curve`. |

@@ -16,7 +16,7 @@ This README covers installation and first use. Additional implementation notes a
 
 - Creates motion through **Performance Capture (Comic 4)** or **Swing Choreo**, or loads animated actors and saved scenes. GLB is primary; compatible FBX and whole-scene imports are supported.
 - Provides a 3D camera editor with targeting, composition, manual paths, movement presets, a camera timeline, lens controls, and optional LLM instructions.
-- Renders the edited shot, depth/normal/pose passes, and endpoint images; prepares selected references for Seedance or MiniMax H3.
+- Adds simple scene shapes and per-actor/object visibility controls; renders the edited shot, depth/normal/pose passes, and endpoint images; prepares selected references for Seedance or MiniMax H3.
 - Saves named scenes and camera data, generates final videos, and produces synchronized comparisons.
 
 ## Repository layout

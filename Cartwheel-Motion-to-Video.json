@@ -482,9 +482,7 @@
         {
           "name": "control_video",
           "type": "VIDEO",
-          "links": [
-            40
-          ],
+          "links": [],
           "slot_index": 0
         },
         {
@@ -541,6 +539,14 @@
           "links": [
             36
           ]
+        },
+        {
+          "name": "edited_camera_video",
+          "type": "VIDEO",
+          "links": [
+            40
+          ],
+          "slot_index": 10
         }
       ],
       "properties": {
@@ -1508,7 +1514,7 @@
     [
       40,
       3,
-      0,
+      10,
       50,
       1,
       "VIDEO"

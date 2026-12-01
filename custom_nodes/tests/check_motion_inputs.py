@@ -71,7 +71,20 @@ async def check():
             raise ValueError('Fixture output already exists; choose an empty destination.')
         shutil.copytree(output_root,target)
         (export_fixture/'fixture.json').write_text(json.dumps({'root':str(target),'motions':[no_camera[0],imported[0]]}))
-    print('GLB file source, optional CAMERA=None connection, JSON camera, zero credential access, actual ComfyUI execution and VIDEO output passed.')
+    # Starting-camera mode keeps identity on its timeline, not the top-level recipe.
+    saved = no_camera[0] | {'saved_editor_settings': {'mode': 'bookends', 'original': True}}
+    edited = {'schema_version': 1, 'mode': 'captured', 'world_frame_id': None,
+              'camera_timeline': {'world_frame_id': saved['world_frame']['id']},
+              'scene_shapes': [{'id': 'shape-1'}], 'hidden_actors': [1]}
+    with patch.object(nodes, 'validate_motion', side_effect=lambda motion, *_: motion), \
+         patch.object(nodes, 'with_camera_input', side_effect=lambda motion, *_: motion):
+        _, settings, _ = await nodes.editor_motion(saved, 0, edited)
+        assert settings['scene_shapes'] == [{'id': 'shape-1'}] and settings['hidden_actors'] == [1]
+        for stale in [edited | {'camera_timeline': {'world_frame_id': 'different-scene'}},
+                      edited | {'camera_timeline': None}]:
+            _, settings, _ = await nodes.editor_motion(saved, 0, stale)
+            assert settings is saved['saved_editor_settings']
+    print('GLB sources, native execution, saved-job timeline identity and preservation of scene edits passed.')
 
 try:asyncio.run(check())
 finally:temporary.cleanup()

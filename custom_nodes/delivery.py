@@ -44,7 +44,7 @@ def attach_render(video,motion,camera,root):
     data=json.loads(path.with_suffix('.camera.json').read_text())
     if data.get('depth_range'):context['pass_definitions']['depth'].update(data['depth_range'])
     pose=data.get('pose_status') or {};context['pose_status']=pose
-    if len(pose.get('mapped_actors',[]))<len(motion['actors']):context['pose_warning']='Some actors have unrecognized joint names. Their pose pass is unavailable; depth and normals still use their animated geometry.'
+    if len(pose.get('mapped_actors',[]))<len(pose.get('visible_actors',motion['actors'])):context['pose_warning']='Some visible actors have unrecognized joint names. Their pose pass is unavailable; depth and normals still use their animated geometry.'
     write_json(path.with_suffix('.render.json'),context)
     return context
 
@@ -65,7 +65,7 @@ def camera_video_flags(camera_reference='Color', use_camera_video=None, use_dept
 def selected_control(video,choice,connected=None):
     if choice in {'Color','None'}:return video
     context=render_context(video);asset=context.get('passes',{}).get(choice.lower())
-    if choice=='Pose' and context.get('pose_status',{}).get('mapped_actors')==[]:raise ValueError('No supported joint mapping was found for these actors. Use Color, Depth, or Normal instead.')
+    if choice=='Pose' and context.get('pose_status',{}).get('mapped_actors')==[]:raise ValueError('No visible actors have a supported joint mapping. Show a mapped actor or use Color, Depth, or Normal instead.')
     explicit=(connected or {}).get(choice)
     if explicit is not None:return explicit
     if not asset:raise ValueError(f'{choice} pass is unavailable. Run the camera preview again to generate control passes.')

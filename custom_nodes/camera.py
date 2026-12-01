@@ -9,12 +9,13 @@ from pathlib import Path
 from .client import file_hash
 from .scene import scene_preview
 from .camera_presets import validate_preset
+from .scene_primitives import validate_scene_shapes
 from .camera_format import DEFAULT_OUTPUT_FRAME, validate_output_frame
 from .history import validate_motion_id
 
 
 DEFAULT_SETTINGS = {"schema_version": 1, "mode": "captured", "camera_index": 0, "target_actor": None,
-                    "start": None, "end": None, "manual_path": None, "world_frame_id": None, "preset": None, "history_camera": None, "output_frame": DEFAULT_OUTPUT_FRAME.copy()}
+                    "start": None, "end": None, "manual_path": None, "world_frame_id": None, "preset": None, "history_camera": None, "hidden_actors": [], "scene_shapes": [], "output_frame": DEFAULT_OUTPUT_FRAME.copy()}
 
 
 def history_camera_settings(value, actors=None):
@@ -65,6 +66,11 @@ def _single_camera_settings(value, actors, camera_count, world_frame_id, duratio
     if target is not None and (type(target) is not int or target not in actors):
         raise ValueError("The camera target actor is unavailable. Choose an actor in this capture.")
     result = copy.deepcopy(DEFAULT_SETTINGS) | {k: value[k] for k in DEFAULT_SETTINGS if k in value}
+    result["scene_shapes"] = validate_scene_shapes(result["scene_shapes"])
+    hidden = result["hidden_actors"]
+    if not isinstance(hidden, list) or len(hidden) > len(actors) or any(type(actor) is not int or actor not in actors for actor in hidden):
+        raise ValueError("Hidden actors must be actor IDs from this scene.")
+    result["hidden_actors"] = sorted(set(hidden))
     result["output_frame"] = validate_output_frame(result["output_frame"])
     if result["mode"] in {"captured", "history"}:
         result.update(start=None, end=None, target_actor=None, world_frame_id=None, preset=None, manual_path=None)

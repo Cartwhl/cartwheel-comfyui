@@ -368,3 +368,16 @@ async def save_route_checks():
    response=await client.post('/cartwheel/local-jobs/save-camera',json=body,headers={'Origin':'https://unrelated.example'});assert response.status==403
  print('PASS: real local-save HTTP validation, scoped browser, named saved-job listing, invalid/missing motion and cross-site rejection; no capture/generation API calls.')
 asyncio.run(save_route_checks())
+
+
+# A rendered but empty pose video must not be accepted as an AI reference.
+context['passes']['pose'] = context['passes']['depth']
+context['pose_status'] = {'mapped_actors': [], 'visible_actors': [2], 'total_actors': 2}
+control.with_suffix('.render.json').write_text(json.dumps(context))
+try:
+    nodes.CartwheelPrepareVideoReferences.execute(video, use_camera_video=False, use_pose=True)
+except ValueError as error:
+    assert 'No visible actors' in str(error), error
+else:
+    raise AssertionError('An empty pose pass was accepted for generation')
+print('PASS: empty pose metadata rejects AI reference preparation before provider submission.')

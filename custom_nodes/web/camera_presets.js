@@ -1,6 +1,7 @@
 import {movementProgress as progress} from './movement_timing.js?v=20261028-delivery';
 import {isAimMarker,markerState,markerPoint} from './aim_marker.js?v=20261028-delivery';
 import {actionFeedback} from './action_follow.js';
+import { withHiddenActors } from "./actor_visibility.js";
 import * as THREE from "./vendor/build/three.module.js";
 import { cameraAspect } from "./camera_format.js";
 import { trackMajority } from "./group_tracking.js";
@@ -601,10 +602,7 @@ export function applyPreset(capture, settings, time, duration) {
 // Otherwise a smoothly following eye position can intersect its own head mesh.
 export function withCameraVisibility(capture, settings, render) {
   const hiddenId = settings?.mode === "preset" && settings.preset.composition === "pov" ? settings.preset.actors[0] : null;
-  const root = capture.actors.find(actor => actor.number === hiddenId)?.root;
-  const visible = root?.visible;
-  try { if (root) root.visible = false; return render(); }
-  finally { if (root) root.visible = visible; }
+  return withHiddenActors(capture, settings, render, hiddenId);
 }
 
 // Reuse the same anatomical regions and composition anchors for manual routes.

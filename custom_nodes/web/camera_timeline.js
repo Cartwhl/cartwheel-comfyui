@@ -4,7 +4,7 @@ export const TIMELINE_VERSION=1;
 export const DEFAULT_BLEND_FRAMES=30;
 export const CAMERA_COLORS=['#f0c36a','#78cba5','#9fa9f5','#eb9da8','#80c9de','#cda4e5'];
 export const clone=value=>structuredClone(value);
-export function recipe(settings){const {camera_timeline,...rest}=settings;return clone(rest);}
+export function recipe(settings){const {camera_timeline,hidden_actors,scene_shapes,...rest}=settings;return clone(rest);}
 export function createTimeline(settings,duration,fps=24){return {schema_version:1,fps,duration,selected_id:'camera-1',next_id:2,segments:[{id:'camera-1',name:'Camera 1',start:0,end:duration,source_start:0,source_end:duration,settings:recipe(settings),offset_start:[0,0,0],offset_end:[0,0,0]}],joins:[]};}
 export function renumberCameras(timeline){timeline.segments.forEach((s,i)=>{s.name=`Camera ${i+1}`;});return timeline;}
 export const selectedSegment=timeline=>timeline.segments.find(s=>s.id===timeline.selected_id)??timeline.segments[0];

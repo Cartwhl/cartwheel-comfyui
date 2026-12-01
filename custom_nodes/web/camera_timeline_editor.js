@@ -1,3 +1,4 @@
+import {sceneSettings} from './actor_visibility.js';
 import {bindScrubber} from './slider_interaction.js?v=20261029-position-drag-r2';
 import {presetPlan} from './camera_presets.js';
 import {movementProgress} from './movement_timing.js';
@@ -38,7 +39,7 @@ export class CameraTimelineEditor{
  record(before){if(this.restoring||before===JSON.stringify(this.editor.settings)||this.gesture&&this.recorded)return;this.undoStack.push(before);while(this.undoStack.length>1&&(this.undoStack.length>80||this.undoStack.reduce((n,s)=>n+s.length,0)>32*1024*1024))this.undoStack.shift();this.redoStack=[];this.recorded=true;}
  resetHistory(){this.undoStack=[];this.redoStack=[];this.sync();}
  restoreHistory(redo){
-  const from=redo?this.redoStack:this.undoStack,to=redo?this.undoStack:this.redoStack;if(!from.length||this.editor.renderController)return;
+  const from=redo?this.redoStack:this.undoStack,to=redo?this.undoStack:this.redoStack;if(!from.length||this.editor.renderController||this.editor.primitiveEditor?.gizmo?.dragging||this.editor.manualPathEditor?.gizmo?.dragging)return;
   to.push(JSON.stringify(this.editor.settings));this.editor.settings=JSON.parse(from.pop());if(this.editor.fpsWidget&&this.timeline)this.editor.fpsWidget.value=String(this.timeline.fps);this.restoring=true;try{this.refresh();}finally{this.restoring=false;}
  }
  persist(){const e=this.editor;e.settingsWidget.value=JSON.stringify(e.settings);e.node.graph?.incrementVersion?.();e.node.graph?.afterChange?.(e.node);e.node.graph?.setDirtyCanvas?.(true,true);}
@@ -47,8 +48,9 @@ export class CameraTimelineEditor{
  refresh(){const e=this.editor;e.setPlaying(false);this.persist();e.makePath(true);e.setTime(e.time);e.syncControls();}
  select(id){
   if(this.editor.renderController)return;
+  this.editor.primitiveEditor?.deselect();
   const e=this.editor,t=this.timeline,s=t?.segments.find(s=>s.id===id);if(!s||t.selected_id===id)return;
-  t.selected_id=id;e.settings={...clone(s.settings),output_frame:clone(e.settings.output_frame),camera_timeline:t};e.manualPathEditor.selected='start_position';e.capturedPreset=null;e.editingCaptured=false;this.refresh();
+  t.selected_id=id;e.settings=sceneSettings({...clone(s.settings),output_frame:clone(e.settings.output_frame),camera_timeline:t},e.settings);e.manualPathEditor.selected='start_position';e.capturedPreset=null;e.editingCaptured=false;this.refresh();
  }
  commit(before){
   const e=this.editor,t=this.timeline;if(!t)return;const s=selectedSegment(t),old=JSON.parse(before),previous=old.camera_timeline?.segments.find(x=>x.id===s.id);
@@ -94,7 +96,7 @@ export class CameraTimelineEditor{
     }
    }
    const join=joinBetween(t,a.id,b.id);join.point=oldPlan?oldPlan.sample(original,cut).position.toArray():this.plan().sample(a,a.end).position.toArray();
-   this.editor.settings={...clone(b.settings),camera_timeline:t};this.editor.manualPathEditor.selected='start_position';
+   this.editor.settings=sceneSettings({...clone(b.settings),camera_timeline:t},this.editor.settings);this.editor.manualPathEditor.selected='start_position';
   });
  }
  fill(time){this.mutate(()=>{
@@ -105,12 +107,12 @@ export class CameraTimelineEditor{
   settings.mode='bookends';settings.start={position:pose.position.toArray(),target:[...target],fov:Math.min(150,pose.fov)};settings.end=clone(settings.start);
   settings.manual_path={kind:'line',aim:'source',pacing:'linear',source_static:true,framing_priority:'reference',source_frames:[0,t.duration].map(time=>({time,position:pose.position.toArray(),quaternion:pose.quaternion.toArray(),fov:pose.fov,lens_projection:pose.fisheye?'fisheye_equidistant':'perspective'}))};
   if(settings.preset){settings.preset.start_time=0;settings.preset.end_time=0;settings.preset.pacing='constant';settings.preset.framing_motion=false;if(settings.preset.camera_transition)settings.preset.camera_transition.enabled=false;}
-  const added=fillGap(t,time,settings);this.editor.settings={...clone(added.settings),camera_timeline:t};this.editor.manualPathEditor.selected='camera_position';
+  const added=fillGap(t,time,settings);this.editor.settings=sceneSettings({...clone(added.settings),camera_timeline:t},this.editor.settings);this.editor.manualPathEditor.selected='camera_position';
  });}
  setHold(segment,side,changes){this.mutate(()=>{
   const old=holdTransition(this.timeline,segment,side);segment[`ease_${side}`]=changes.smooth??old.smooth;segment[`ease_${side}_frames`]=changes.frames??old.frames;
  });}
- remove(){this.mutate(()=>{this.freezeOffsets();const t=this.timeline;deleteSegment(t,t.selected_id);this.editor.settings={...clone(selectedSegment(t).settings),camera_timeline:t};});}
+ remove(){this.mutate(()=>{this.freezeOffsets();const t=this.timeline;deleteSegment(t,t.selected_id);this.editor.settings=sceneSettings({...clone(selectedSegment(t).settings),camera_timeline:t},this.editor.settings);});}
  setJoin(join,changes){this.mutate(()=>{
   this.freezeOffsets();if(!join){throw new Error('Select neighboring cameras.');}
   if(changes.connected===true&&!join.connected){const left=this.timeline.segments.find(s=>s.id===join.left);join.point=this.plan().sample(left,left.end).position.toArray();}
@@ -127,7 +129,7 @@ export class CameraTimelineEditor{
   return new THREE.Vector3().fromArray(position).sub(this.offset(id)).toArray();
  }
  sync(){
-  const t=this.timeline;if(t)renumberCameras(t);this.undo.disabled=!this.undoStack.length||!!this.editor.renderController;this.redo.disabled=!this.redoStack.length||!!this.editor.renderController;if(!t)return;
+  const t=this.timeline;if(t)renumberCameras(t);const locked=!!this.editor.renderController||!!this.editor.primitiveEditor?.gizmo?.dragging||!!this.editor.manualPathEditor?.gizmo?.dragging;this.undo.disabled=!this.undoStack.length||locked;this.redo.disabled=!this.redoStack.length||locked;if(!t)return;
   const structure=JSON.stringify([t.selected_id,t.duration,t.segments.map(s=>[s.id,s.name,s.start,s.end])]);if(this.structure===structure&&this.structureTimeline===t){this.playhead();return;}this.structure=structure;this.structureTimeline=t;
   this.blocks.replaceChildren();const duration=t.duration;
   t.segments.forEach((s,i)=>{

@@ -1,6 +1,8 @@
-import {resetCameraSettings} from './camera_reset.js?v=20261029-fbx';
-import {CameraInstructions} from './camera_instructions.js?v=20261029-fbx';
-import {CameraTimelineEditor} from './camera_timeline_editor.js?v=20261029-position-drag-r2';
+import { PrimitiveEditor } from "./primitive_editor.js?v=20261030-label-depth";
+import { ActorVisibilityMenu, sceneSettings } from "./actor_visibility.js";
+import {resetCameraSettings} from './camera_reset.js?v=20261030-scene-shapes';
+import {CameraInstructions} from './camera_instructions.js?v=20261030-scene-shapes';
+import {CameraTimelineEditor} from './camera_timeline_editor.js?v=20261030-scene-shapes';
 import {CAMERA_COLORS,selectedSegment,regridTimeline,recipe as singleRecipe} from './camera_timeline.js?v=20261029-fbx';
 import {sequencePlan,sequencePose} from './camera_sequence.js?v=20261029-fbx';
 import {applySingleCamera} from './camera_motion.js?v=20261029-fbx';
@@ -9,13 +11,13 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import * as THREE from "./vendor/build/three.module.js";
 import { DEFAULT_OUTPUT_FRAME, RATIOS } from "./camera_format.js";
-import { CameraPreview } from "./camera_preview.js?v=20261029-fbx";
+import { CameraPreview } from "./camera_preview.js?v=20261030-label-depth";
 import { PresetControls } from "./preset_controls.js?v=20261029-position-drag-r2";
 import { nearestFramingReference, cameraBehavior } from "./shot_controls.js?v=20261028-delivery";
 import { applyCamera, cameraPath, capturePose } from "./camera_motion.js?v=20261029-fbx";
 import { defaultEditorSettings as defaults, settingsForMotion } from "./editor_settings.js";
 
-import { ManualPathEditor } from "./manual_path_editor.js?v=20261029-auto-apply";
+import { ManualPathEditor } from "./manual_path_editor.js?v=20261030-scene-shapes";
 import { defaultManualPath, manualPath, moveMarker, shotFraming, resetCurve } from "./manual_path.js?v=20261028-curved-camera-paths";
 
 import { perspectiveVerticalFOV } from "./lens_projection.js";
@@ -46,7 +48,7 @@ export class CameraEditor extends CameraPreview {
     this.openPresets = this.editor.querySelector(".cw-open-presets");
     this.openPresets.onclick = () => this.edit(() => {
       const saved=this.savedEdit??this.node.properties.cartwheel_saved_edit;
-      if(saved?.world_frame_id===this.motion.world_frame.id){this.settings=structuredClone(saved);this.savedEdit=null;}
+      if(saved?.world_frame_id===this.motion.world_frame.id){this.settings=sceneSettings(structuredClone(saved),this.settings);this.savedEdit=null;}
       else if(this.settings.mode==='captured')this.beginStartingEdit();
     });
     this.editor.querySelector(".cw-reset-camera").onclick = () => this.useCapturedCamera();
@@ -66,6 +68,8 @@ export class CameraEditor extends CameraPreview {
     }
     this.manualPathEditor = new ManualPathEditor(this);
     this.presets = new PresetControls(this);
+    this.actorVisibilityMenu = new ActorVisibilityMenu(this);
+    this.primitiveEditor = new PrimitiveEditor(this);
     this.cameraSelect.onchange = () => this.edit(() => { this.settings.camera_index = Number(this.cameraSelect.value); });
     this.sequence=new CameraTimelineEditor(this);
     this.instructions=new CameraInstructions(this);
@@ -105,7 +109,7 @@ export class CameraEditor extends CameraPreview {
     try {
       if (this.motion.scene.camera_transfer) {
         const base = await this.baseMotion();
-        await this.loadMotion(base, { ...defaults(), output_frame:structuredClone(this.settings.output_frame) });
+        await this.loadMotion(base, sceneSettings({ ...defaults(), output_frame:structuredClone(this.settings.output_frame) }, this.settings));
       }
       this.edit(() => {
         if (this.settings.mode !== "preset") this.presets.initialize();
@@ -119,7 +123,7 @@ export class CameraEditor extends CameraPreview {
   async useCapturedCamera() {
     if(!this.capture)return;
     if(this.settings.mode!=='captured'){this.savedEdit=structuredClone(this.settings);this.node.properties.cartwheel_saved_edit=structuredClone(this.settings);}
-    this.settings={...defaults(),output_frame:structuredClone(this.settings.output_frame)};
+    this.settings=sceneSettings({...defaults(),output_frame:structuredClone(this.settings.output_frame)},this.settings);
     this.sequence?.ensure();this.settingsWidget.value=JSON.stringify(this.settings);this.editingCaptured=false;this.capturedPreset=null;
     this.makePath();this.setTime(this.time);this.syncControls();
     this.node.graph?.incrementVersion?.();this.node.graph?.afterChange?.(this.node);
@@ -236,8 +240,28 @@ export class CameraEditor extends CameraPreview {
     this.syncControls();
   }
 
+  editScene(change, record = true) {
+    if(!this.capture || this.renderController)return;
+    const before=JSON.stringify(this.settings);
+    try {
+      change();
+      this.settingsWidget.value=JSON.stringify(this.settings);
+      if(record)this.sequence?.record(before);
+      this.primitiveEditor?.sync();this.actorVisibilityMenu?.sync();this.sequence?.sync();
+      this.node.graph?.incrementVersion?.();this.node.graph?.afterChange?.(this.node);
+      this.node.graph?.setDirtyCanvas?.(true,true);
+      this.hint.textContent='Scene changed · Run to update video.';
+      this.render();
+    } catch(error) {
+      this.settings=JSON.parse(before);this.settingsWidget.value=before;
+      this.primitiveEditor?.sync();this.render();this.hint.textContent=error.message;
+    }
+  }
+
   syncControls() {
     const ready = Boolean(this.capture);
+    this.actorVisibilityMenu?.sync();
+    this.primitiveEditor?.sync();
     if(this.saveButton)this.saveButton.disabled=!ready||this.savingCamera;
     const editing = this.settings.mode === "bookends";
     const output = { ...DEFAULT_OUTPUT_FRAME, ...this.settings.output_frame };
@@ -278,7 +302,7 @@ export class CameraEditor extends CameraPreview {
     const newScene=!previousMotion||previousMotion.world_frame.id!==motion.world_frame.id;
     if(newScene&&motion.saved_editor_settings)this.settings=structuredClone(motion.saved_editor_settings);
     if (this.settings.mode === "history") {
-      this.settings = {...defaults(), output_frame:this.settings.output_frame};
+      this.settings = sceneSettings({...defaults(), output_frame:this.settings.output_frame},this.settings);
       serverNotice ||= "Camera history is now a source. Connect a History camera output to the optional camera input.";
     }
     this.editingCaptured=false; this.capturedPreset=null;
@@ -354,7 +378,7 @@ export class CameraEditor extends CameraPreview {
     try{return await super.renderVideo(request);}finally{this.instructions?.sync();if(this.capture&&this.settings.mode==='captured'){this.beginStartingEdit();this.settingsWidget.value=JSON.stringify(this.settings);this.makePath();this.setTime(this.time);this.syncControls();}}
   }
 
-  dispose() { this.presets?.priority?.dispose(); this.instructions?.dispose(); this.sequence?.dispose(); this.presets.historyCamera.dispose(); this.prepareController?.abort(); this.manualPathEditor?.dispose(); super.dispose(); }
+  dispose() { this.primitiveEditor?.dispose(); this.actorVisibilityMenu?.dispose(); this.presets?.priority?.dispose(); this.instructions?.dispose(); this.sequence?.dispose(); this.presets.historyCamera.dispose(); this.prepareController?.abort(); this.manualPathEditor?.dispose(); super.dispose(); }
 
   setTime(seconds){super.setTime(seconds);this.sequence?.playhead();}
 
