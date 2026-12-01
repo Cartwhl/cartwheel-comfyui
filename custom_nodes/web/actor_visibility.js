@@ -27,6 +27,8 @@ export class ActorVisibility {
     let ghost = this.materials.get(material);
     if (!ghost) { ghost = material.clone(); this.materials.set(material, ghost); }
     ghost.opacity = material.opacity * 0.25;
+    // Preserve the source texture's alpha mask while fading surviving texels.
+    ghost.alphaTest = material.alphaTest * 0.25;
     ghost.transparent = true;
     ghost.depthWrite = false;
     return ghost;
@@ -90,7 +92,7 @@ export class ActorVisibilityMenu {
         label.append(checkbox, document.createTextNode(entry.name));
         checkbox.onchange = () => {
           if(entry.kind==='shape'){editor.editScene(()=>{const shape=(editor.settings.scene_shapes??[]).find(s=>s.id===entry.id);if(shape)shape.visible=checkbox.checked;});return;}
-          editor.edit(() => {
+          editor.editScene(() => {
           const hidden = new Set(editor.settings.hidden_actors ?? []);
           if (checkbox.checked) hidden.delete(entry.id); else hidden.add(entry.id);
           editor.settings.hidden_actors = [...hidden].sort((a, b) => a - b);

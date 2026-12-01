@@ -247,6 +247,7 @@ export class CameraPreview {
     this.setTime(this.referenceTime(time));
   }
   setTime(seconds) {
+    if(this.renderController)return;
     this.time = Math.max(0, Math.min(seconds, this.capture.duration));
     const grid = this.timeline, frame = frameAtTime(this.time, grid);
     this.fpsSelect.value = String(grid.fps);
@@ -282,7 +283,9 @@ export class CameraPreview {
     const endpoint = `/cartwheel/render/${request.token}`;
     let dataPasses=null;
     const controller = new AbortController();
+    this.primitiveEditor?.finishDrag();
     this.renderController = controller;
+    if(this.controls)this.controls.enabled=false;
     const send = async (action, body, headers) => {
       const response = await api.fetchApi(`${endpoint}/${action}`, { method: "POST", body, headers, signal: controller.signal });
       if (!response.ok) throw new Error(await response.text());
@@ -334,6 +337,9 @@ export class CameraPreview {
         this.status.textContent = `Rendering VIDEO · ${index + 1} / ${frames} frames`;
         await send(`frame?index=${index}`, png, { "Content-Type": "image/png" });
         for(const kind of request.control_passes??[]){
+          this.helper.visible=this.path.visible=false;
+          this.manualPathEditor?.sceneVisibility(false,0,0);
+          this.primitiveEditor?.sceneVisibility(false,0,0);
           this.grid.visible=false;
           withCameraVisibility(this.capture,request.camera?.settings,()=>dataPasses.render(renderer,this.scene,this.capture.camera,kind));
           const pass=await new Promise(resolve=>renderer.domElement.toBlob(resolve,'image/png'));
@@ -347,7 +353,7 @@ export class CameraPreview {
       recordCamera(duration);
       await send("finish", JSON.stringify({schema_version:1,units:'meters',up:'Y',fps:request.fps,aspect:request.width/request.height,
         lens_projection:cameraFrames.some(f=>f.lens_projection==='fisheye_equidistant')?'fisheye_equidistant':'perspective',frames:cameraFrames,
-        depth_range:dataPasses?{near:dataPasses.uniforms.near.value,far:dataPasses.uniforms.far.value,foreground_floor:.12,foreground_ceiling:.98,range_policy:'clip_actor_bounds_padded'}:null,pose_status:dataPasses?{mapped_actors:dataPasses.rigs.map(r=>r.actor),total_actors:this.capture.actors.length}:null,render_actors:this.capture.actors.map(actor=>({actor:actor.number,format:actor.format}))}), {"Content-Type":"application/json"});
+        depth_range:dataPasses?{near:dataPasses.uniforms.near.value,far:dataPasses.uniforms.far.value,foreground_floor:.12,foreground_ceiling:.98,range_policy:'clip_actor_bounds_padded'}:null,pose_status:dataPasses?dataPasses.poseStatus(request.camera?.settings):null,render_actors:this.capture.actors.map(actor=>({actor:actor.number,format:actor.format}))}), {"Content-Type":"application/json"});
       this.status.textContent = "VIDEO rendered · ready for downstream nodes";
     } catch (error) {
       this.status.textContent = error.message;
@@ -365,6 +371,8 @@ export class CameraPreview {
   }
 
   render() {
+    // Resize/orbit callbacks must not touch the scene shared with an export.
+    if(this.renderController)return;
     if (!this.renderer || !this.capture || !this.viewport.clientWidth) return;
     this.primitives.sync(this.settings?.scene_shapes ?? []);
     const width = this.viewport.clientWidth, height = this.viewport.clientHeight;

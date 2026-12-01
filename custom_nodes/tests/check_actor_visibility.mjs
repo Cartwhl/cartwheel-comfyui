@@ -49,3 +49,13 @@ assert.deepEqual(resetCameraSettings(base,{},10,24,true).hidden_actors,[]);
 let disposed=0;for(const ghost of visibility.materials.values())ghost.addEventListener('dispose',()=>disposed++);
 visibility.dispose();assert.equal(disposed,1);assert.equal(visibility.materials.size,0);passes.dispose();
 console.log('PASS: default visibility, independent shared materials, 25% ghosting, cache reuse, failure restoration, camera/POV hiding, pose exclusion, all-hidden scenes, timeline selection/deletion, reset and disposal.');
+
+
+// Alpha-tested texels keep the same mask boundary after ghost opacity changes.
+{
+ const visibility=new ActorVisibility(),masked=new THREE.MeshStandardMaterial({opacity:.8,alphaTest:.5});
+ const ghost=visibility.ghost(masked);
+ assert.equal(ghost.opacity,.2);assert.equal(ghost.alphaTest,.125);
+ for(const texel of [0,.2,.6,.7,1])assert.equal(texel*masked.opacity>=masked.alphaTest,texel*ghost.opacity>=ghost.alphaTest);
+ assert.equal(masked.alphaTest,.5);visibility.dispose();masked.dispose();
+}

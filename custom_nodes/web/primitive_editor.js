@@ -24,8 +24,16 @@ export class PrimitiveEditor {
     this.emptyClick=new EmptySceneClick();
     this.pointerDown=event=>this.pick(event);editor.orbitInput.addEventListener('pointerdown',this.pointerDown,true);
     this.pointerMove=event=>this.emptyClick.move(event);
-    this.pointerUp=event=>{const selected=this.emptyClick.end(event);if(selected)queueMicrotask(()=>{if(this.selected===selected&&!this.gizmo?.dragging&&!editor.renderController)this.deselect();});};
-    this.cancelClick=()=>this.emptyClick.cancel();this.interruptClick=event=>this.emptyClick.interrupt(event);
+    this.pointerUp=event=>{
+      const action=this.emptyClick.end(event);
+      if(this.dragPointerId===event.pointerId)this.finishDrag();
+      if(action)queueMicrotask(()=>{
+        if(this.gizmo?.dragging||editor.renderController)return;
+        if(action.kind==='select')this.select(action.id);
+        else if(this.selected===action.id)this.deselect();
+      });
+    };
+    this.cancelClick=event=>{if(event?.pointerId!=null&&this.dragPointerId!=null&&event.pointerId!==this.dragPointerId)return;this.emptyClick.cancel();this.finishDrag();};this.interruptClick=event=>this.emptyClick.interrupt(event);
     window.addEventListener('pointerdown',this.interruptClick,true);window.addEventListener('pointermove',this.pointerMove,true);window.addEventListener('pointerup',this.pointerUp,true);
     window.addEventListener('pointercancel',this.cancelClick,true);window.addEventListener('blur',this.cancelClick);
     editor.orbitInput.addEventListener('lostpointercapture',this.cancelClick);
@@ -39,7 +47,7 @@ export class PrimitiveEditor {
     this.gizmo=new TransformControls(e.overviewCamera,e.orbitInput);positiveTranslateAxes(this.gizmo);this.gizmo.setSize(1);this.controlRoot.add(this.gizmo.getHelper());
     this.gizmo.addEventListener('dragging-changed',event=>{
       e.sceneInteractionLocked=event.value;e.controls.enabled=!event.value;
-      if(event.value){e.setPlaying(false);this.dragBefore=JSON.stringify(e.settings);}
+      if(event.value){e.setPlaying(false);this.dragBefore=JSON.stringify(e.settings);e.sequence?.sync();}
       else{this.flush();if(this.dragBefore){e.sequence?.record(this.dragBefore);this.dragBefore=null;e.sequence?.sync();}this.sync();e.render();}
     });
     this.gizmo.addEventListener('objectChange',()=>{
@@ -53,6 +61,21 @@ export class PrimitiveEditor {
     if(this.dragFrame!==undefined){cancelAnimationFrame(this.dragFrame);this.dragFrame=undefined;}
     const transform=this.pending;this.pending=null;if(!transform||!this.selected||this.editor.renderController)return;
     this.editor.editScene(()=>{const shape=this.shapes.find(s=>s.id===this.selected);if(shape)Object.assign(shape,transform);},false);
+  }
+  finishDrag() {
+    if(this.endingDrag||!this.gizmo||(!this.gizmo.dragging&&this.dragPointerId==null))return;
+    this.endingDrag=true;
+    try {
+      this.flush();
+      this.gizmo.pointerUp({button:0});
+      const pointerId=this.dragPointerId;this.dragPointerId=null;
+      if(pointerId!=null&&this.editor.orbitInput.hasPointerCapture?.(pointerId))this.editor.orbitInput.releasePointerCapture(pointerId);
+      // Public lifecycle methods also remove the transform's move listener.
+      this.gizmo.disconnect();this.gizmo.connect(this.editor.orbitInput);
+    } finally {
+      this.endingDrag=false;this.editor.sceneInteractionLocked=false;
+      this.editor.controls.enabled=!this.editor.renderController&&!this.editor.orbitInput.hidden;
+    }
   }
   get shapes(){return this.editor.settings.scene_shapes??[];}
   add(type) {
@@ -86,7 +109,7 @@ export class PrimitiveEditor {
     this.menu.querySelector('summary').title=`${this.shapes.length} / ${MAX_SCENE_SHAPES} shapes`;
     for(const button of this.menu.querySelectorAll('button'))button.disabled=!ready||this.shapes.length>=MAX_SCENE_SHAPES;
     if(!e.scene)return;
-    this.initialize();e.primitives.sync(this.shapes);
+    this.initialize();if(!e.renderController)e.primitives.sync(this.shapes);
     const ids=new Set(this.shapes.map(s=>s.id));
     if(!ids.has(this.selected))this.selected=null;
     for(const [id,label] of this.labels)if(!ids.has(id)){label.remove();this.labels.delete(id);}
@@ -126,6 +149,7 @@ export class PrimitiveEditor {
     }
   }
   sceneVisibility(visible,width,height) {
+    visible=visible&&!this.editor.renderController;
     this.visibleLabels=[];this.syncHistoryButtons();
     this.overlay.hidden=!visible;this.overlay.style.width=`${width}px`;
     if(!this.gizmo)return;
@@ -145,20 +169,20 @@ export class PrimitiveEditor {
     const e=this.editor;if(event.isPrimary===false||event.button!==0||!e.capture||e.renderController||!this.gizmo||this.gizmo.dragging)return;
     const rect=e.orbitInput.getBoundingClientRect();if(!rect.width||!rect.height)return;
     const pointer={x:(event.clientX-rect.left)/rect.width*2-1,y:-(event.clientY-rect.top)/rect.height*2+1,button:0};
-    if(this.selected){this.gizmo.pointerHover(pointer);if(this.gizmo.axis){e.controls.enabled=false;return;}}
+    if(this.selected){this.gizmo.pointerHover(pointer);if(this.gizmo.axis){this.dragPointerId=event.pointerId;e.controls.enabled=false;return;}}
     const ray=new THREE.Raycaster();ray.setFromCamera(pointer,e.overviewCamera);
     const markers=e.manualPathEditor?.root?.visible?[...(e.manualPathEditor.markers?.values()??[])].filter(m=>m.visible):[];
     if(ray.intersectObjects(markers).length){this.deselect();return;}
     const hit=ray.intersectObjects([...e.primitives.meshes.values()])[0];
-    if(hit){event.stopImmediatePropagation();e.orbitInput.focus({preventScroll:true});this.select(hit.object.userData.shapeId);}
-    else this.emptyClick.begin(event,this.selected);
+    if(hit){e.orbitInput.focus({preventScroll:true});this.emptyClick.begin(event,{kind:'select',id:hit.object.userData.shapeId});}
+    else if(this.selected)this.emptyClick.begin(event,{kind:'deselect',id:this.selected});
   }
   focusSelected() {
     const mesh=this.editor.primitives.meshes.get(this.selected);if(!mesh)return false;
     const bounds=new THREE.Box3().setFromObject(mesh);focusInspection(this.editor,bounds.getCenter(new THREE.Vector3()).toArray(),Math.max(2,bounds.getSize(new THREE.Vector3()).length()*.8));return true;
   }
   dispose() {
-    this.emptyClick.cancel();
+    this.emptyClick.cancel();this.finishDrag();
     window.removeEventListener('pointerdown',this.interruptClick,true);window.removeEventListener('pointermove',this.pointerMove,true);window.removeEventListener('pointerup',this.pointerUp,true);
     window.removeEventListener('pointercancel',this.cancelClick,true);window.removeEventListener('blur',this.cancelClick);
     this.editor.orbitInput.removeEventListener('lostpointercapture',this.cancelClick);

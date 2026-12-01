@@ -235,7 +235,9 @@ async def editor_motion(capture, motion_index, camera_settings, camera=None):
     motion = with_camera_input(motion, camera, folder_paths.get_output_directory())
     settings = read_camera_settings(camera_settings)
     notice = None
-    if motion.get("saved_editor_settings") and (settings.get("world_frame_id") != motion["world_frame"]["id"] or settings["mode"] == "captured" and not settings.get("camera_timeline")):
+    timeline = settings.get("camera_timeline")
+    frame_id = (timeline.get("world_frame_id") if isinstance(timeline, dict) else None) or settings.get("world_frame_id")
+    if motion.get("saved_editor_settings") and (frame_id != motion["world_frame"]["id"] or settings["mode"] == "captured" and not timeline):
         settings = motion["saved_editor_settings"]
     if settings["mode"] == "history":
         settings = DEFAULT_SETTINGS | {"output_frame":settings.get("output_frame", DEFAULT_SETTINGS["output_frame"])}

@@ -28,3 +28,33 @@ for(const distance of [4,61,200]){
  assert.equal(depthValue(far+100,near,far),.12,'Clamped geometry vanished into the background.');passes.dispose();
 }
 console.log('PASS: 30-foot minimum clip range, precise animated geometry bounds, foreground/background separation and 200m establishing camera.');
+
+
+// Off-shot props cannot flatten a nearby scene's depth or overflow transport metadata.
+{
+ const props=new T.Group(),near=new T.Mesh(new T.BoxGeometry()),far=new T.Mesh(new T.BoxGeometry());
+ near.position.set(0,0,-10);far.position.set(100000,100000,0);props.add(near,far);props.updateMatrixWorld(true);
+ const camera=new T.PerspectiveCamera(50,1,.01,300000);camera.updateMatrixWorld(true);
+ const passes=new ControlPasses({actors:[],sceneShapes:props});passes.configureDepth(()=>camera,1);
+ assert.ok(passes.uniforms.far.value<20,'An off-shot prop must not calibrate depth');
+ // A prop entering the view later in the clip must still affect calibration.
+ far.position.set(0,0,-80);props.updateMatrixWorld(true);
+ passes.configureDepth(t=>{camera.lookAt(t<.5?new T.Vector3(10,0,0):new T.Vector3(0,0,-1));camera.updateMatrixWorld(true);return camera;},1);
+ assert.ok(passes.uniforms.far.value>80);
+ // Fisheye projections retain conservative bounds rather than perspective culling.
+ camera.userData.cartwheelFisheye=true;far.position.set(100000,100000,0);props.updateMatrixWorld(true);
+ passes.configureDepth(()=>camera,1);
+ assert.ok(0<passes.uniforms.near.value&&passes.uniforms.near.value<passes.uniforms.far.value&&passes.uniforms.far.value<=100000);
+ near.position.copy(far.position);props.updateMatrixWorld(true);passes.configureDepth(()=>camera,1);
+ assert.ok(passes.uniforms.far.value<=100000&&passes.uniforms.near.value<passes.uniforms.far.value);
+ passes.dispose();
+}
+{
+ const root=new T.Group();for(const name of ['hips','chest','neck','head','leftarm','leftforearm','lefthand']){const bone=new T.Bone();bone.name=name;root.add(bone);}
+ const passes=new ControlPasses({actors:[{number:1,root},{number:2,root:new T.Group()}]});
+ assert.deepEqual(passes.poseStatus({hidden_actors:[1]}).mapped_actors,[]);
+ assert.deepEqual(passes.poseStatus({hidden_actors:[1]}).visible_actors,[2]);
+ assert.deepEqual(passes.poseStatus({}).mapped_actors,[1]);root.visible=false;
+ assert.deepEqual(passes.poseStatus({}).mapped_actors,[]);passes.dispose();
+}
+console.log('PASS: off-shot and entering props, extreme/fisheye depth bounds, and visible-only pose metadata.');

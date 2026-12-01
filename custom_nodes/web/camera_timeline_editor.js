@@ -39,7 +39,7 @@ export class CameraTimelineEditor{
  record(before){if(this.restoring||before===JSON.stringify(this.editor.settings)||this.gesture&&this.recorded)return;this.undoStack.push(before);while(this.undoStack.length>1&&(this.undoStack.length>80||this.undoStack.reduce((n,s)=>n+s.length,0)>32*1024*1024))this.undoStack.shift();this.redoStack=[];this.recorded=true;}
  resetHistory(){this.undoStack=[];this.redoStack=[];this.sync();}
  restoreHistory(redo){
-  const from=redo?this.redoStack:this.undoStack,to=redo?this.undoStack:this.redoStack;if(!from.length||this.editor.renderController)return;
+  const from=redo?this.redoStack:this.undoStack,to=redo?this.undoStack:this.redoStack;if(!from.length||this.editor.renderController||this.editor.primitiveEditor?.gizmo?.dragging||this.editor.manualPathEditor?.gizmo?.dragging)return;
   to.push(JSON.stringify(this.editor.settings));this.editor.settings=JSON.parse(from.pop());if(this.editor.fpsWidget&&this.timeline)this.editor.fpsWidget.value=String(this.timeline.fps);this.restoring=true;try{this.refresh();}finally{this.restoring=false;}
  }
  persist(){const e=this.editor;e.settingsWidget.value=JSON.stringify(e.settings);e.node.graph?.incrementVersion?.();e.node.graph?.afterChange?.(e.node);e.node.graph?.setDirtyCanvas?.(true,true);}
@@ -129,7 +129,7 @@ export class CameraTimelineEditor{
   return new THREE.Vector3().fromArray(position).sub(this.offset(id)).toArray();
  }
  sync(){
-  const t=this.timeline;if(t)renumberCameras(t);this.undo.disabled=!this.undoStack.length||!!this.editor.renderController;this.redo.disabled=!this.redoStack.length||!!this.editor.renderController;if(!t)return;
+  const t=this.timeline;if(t)renumberCameras(t);const locked=!!this.editor.renderController||!!this.editor.primitiveEditor?.gizmo?.dragging||!!this.editor.manualPathEditor?.gizmo?.dragging;this.undo.disabled=!this.undoStack.length||locked;this.redo.disabled=!this.redoStack.length||locked;if(!t)return;
   const structure=JSON.stringify([t.selected_id,t.duration,t.segments.map(s=>[s.id,s.name,s.start,s.end])]);if(this.structure===structure&&this.structureTimeline===t){this.playhead();return;}this.structure=structure;this.structureTimeline=t;
   this.blocks.replaceChildren();const duration=t.duration;
   t.segments.forEach((s,i)=>{

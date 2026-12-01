@@ -1,3 +1,4 @@
+import {sceneSettings} from './actor_visibility.js';
 import {api} from '../../scripts/api.js';
 import {app} from '../../scripts/app.js';
 import {queueCameraJob} from './instruction_queue.js?v=20261028-instruction-ux-auth';
@@ -24,6 +25,11 @@ export function queuedInstruction(graph,requestId,signal,onQueued=()=>{}){
    .then(value=>{promptId=value.prompt_id;onQueued(promptId);}).catch(error=>finish(error));
  });
 }
+function instructionCameraSettings(settings){
+ const {hidden_actors,scene_shapes,...camera}=settings;
+ if(camera.camera_timeline)camera.camera_timeline={...camera.camera_timeline,segments:camera.camera_timeline.segments.map(segment=>({...segment,settings:instructionCameraSettings(segment.settings)}))};
+ return camera;
+}
 export class CameraInstructions{
  constructor(editor){
   this.submissionsEnabled=false;this.pauseReason='Restart ComfyUI to load the single-request camera adapter.';this.editor=editor;this.panel=document.createElement('details');this.panel.className='cw-camera-instructions';this.panel.innerHTML=`<summary>Camera instructions · AI</summary><div class="cw-instruction-body"><div class="cw-instruction-options"><label>Model<select aria-label="Camera instruction model"></select></label><label class="cw-instruction-scope">Apply to<select aria-label="Camera instruction scope"><option value="all">Entire sequence</option><option value="selected">Selected cameras</option></select></label><label class="cw-instruction-keep"><input type="checkbox" aria-label="Keep existing camera blocks"> Keep existing camera blocks</label></div><div class="cw-instruction-cameras" aria-label="Cameras to change"></div><details class="cw-instruction-system" hidden><summary>System prompt</summary><textarea aria-label="Camera system prompt" maxlength="32000" rows="7"></textarea></details><label>Your instructions<textarea aria-label="Camera user prompt" maxlength="16000" rows="4" placeholder="Describe the camera animation you want…"></textarea></label><div class="cw-instruction-actions"><button class="cw-instruction-generate">Submit camera job</button><button class="cw-instruction-stop" hidden>Stop</button><span class="cw-instruction-complete" role="status" hidden>✓ Completed</span></div><div class="cw-instruction-status" role="status">Load a scene and describe your camera move.</div><details class="cw-instruction-data"><summary>Request data</summary><select aria-label="Inspect camera instruction request"></select><textarea aria-label="Camera request data" readonly rows="6"></textarea></details></div>`;
@@ -45,7 +51,7 @@ export class CameraInstructions{
    if(!this.system.value||(body.legacy_system_prompts??[body.legacy_system_prompt]).includes(this.system.value))this.system.value=body.system_prompt;this.persist();if(!this.catalog.length)throw new Error('No supported Comfy text integrations are installed. Update ComfyUI to enable GPT, Claude or Gemini.');this.status.textContent=this.submissionsEnabled?'':this.pauseReason;this.schedulePrepare();
   }catch(error){this.status.textContent=error.message;}finally{this.loadingModels=false;this.sync();}
  }
- fingerprint(){return JSON.stringify([this.editor.motion?.world_frame.id,this.editor.timelineFPS,this.editor.settings]);}
+ fingerprint(){return JSON.stringify([this.editor.motion?.world_frame.id,this.editor.timelineFPS,instructionCameraSettings(this.editor.settings)]);}
  requestKey(){return JSON.stringify([this.fingerprint(),this.selectedIds(),this.keep.checked,this.model.value,this.system.value,this.user.value]);}
  selectedIds(){const t=this.editor.sequence.timeline;if(!t)return [];return t.segments.length===1||this.scope.value==='all'?t.segments.map(s=>s.id):[...this.cameras.querySelectorAll('input:checked')].map(input=>input.value);}
  sync(){
@@ -116,12 +122,14 @@ export class CameraInstructions{
   finally{this.prepared=this.completionKey?null:prepared;this.failedFingerprint=null;this.running=false;this.sync();}
  }
  commitChanges(candidate,prepared){
-  const e=this.editor,before=JSON.stringify(prepared.original);
+  const e=this.editor;
   if(e.renderController)throw new Error('A camera render is running. No camera changes were applied.');
+  e.primitiveEditor?.finishDrag();
+  const before=JSON.stringify(e.settings);
   // Build and persist the complete candidate before recording one Undo step.
   // Roll back if local rendering/persistence fails; failed jobs never replace a shot.
-  try{candidate.hidden_actors=[...(prepared.original.hidden_actors??[])];candidate.scene_shapes=clone(prepared.original.scene_shapes??[]);e.settings=candidate;e.sequence.refresh();}
-  catch(error){e.settings=clone(prepared.original);try{e.sequence.refresh();}catch{}throw error;}
+  try{e.settings=sceneSettings(candidate,e.settings);e.sequence.refresh();}
+  catch(error){e.settings=JSON.parse(before);try{e.sequence.refresh();}catch{}throw error;}
   e.sequence.record(before);e.sequence.sync();
   if(prepared.original.camera_timeline?.segments.length===1&&candidate.camera_timeline?.segments.length>1){this.keep.checked=true;this.persist();}
   this.prepared=null;this.sceneData=null;this.failedFingerprint=null;
